@@ -1,0 +1,258 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <title>Egg Debugging Simulator</title>
+    <style>
+        /* [UI] 전체 레이아웃: 개발자스러운 다크 테마 */
+        body {
+            background-color: #1e1e1e;
+            color: #d4d4d4;
+            font-family: 'Consolas', 'Monaco', monospace;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            height: 100vh;
+            margin: 0;
+            overflow: hidden;
+        }
+
+        /* [Simulation View] 시뮬레이션 화면 */
+        .stage-container {
+            width: 800px;
+            height: 300px;
+            background-color: #252526;
+            border: 1px solid #3c3c3c;
+            position: relative;
+            overflow: hidden;
+            border-radius: 8px;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.5);
+        }
+
+        /* 바닥 */
+        .ground {
+            position: absolute;
+            bottom: 0;
+            width: 100%;
+            height: 50px;
+            background: repeating-linear-gradient(
+                45deg,
+                #333,
+                #333 10px,
+                #444 10px,
+                #444 20px
+            );
+            border-top: 2px solid #007acc;
+        }
+
+        /* 달걀 (CSS로 그림) */
+        .egg {
+            width: 60px;
+            height: 80px;
+            background: radial-gradient(circle at 30% 30%, #fff0e6, #eecfa1);
+            border-radius: 50% 50% 50% 50% / 60% 60% 40% 40%;
+            position: absolute;
+            bottom: 50px; /* 바닥 위 */
+            left: 50px;
+            transform-origin: center center; /* 회전 축 */
+            box-shadow: inset -5px -5px 10px rgba(0,0,0,0.2);
+            z-index: 10;
+        }
+
+        /* 브레이크 포인트 라인 (멈추는 지점) */
+        .breakpoint-line {
+            position: absolute;
+            left: 500px; /* 멈출 X 좌표 */
+            top: 0;
+            bottom: 50px;
+            width: 2px;
+            background-color: #f44336;
+            border-left: 2px dashed #f44336;
+            opacity: 0.5;
+            z-index: 5;
+        }
+        .breakpoint-label {
+            position: absolute;
+            left: 510px;
+            top: 20px;
+            color: #f44336;
+            font-size: 12px;
+        }
+
+        /* [Code View] 하단 코드 패널 */
+        .ide-panel {
+            width: 800px;
+            margin-top: 20px;
+            background-color: #1e1e1e;
+            border: 1px solid #3c3c3c;
+            padding: 20px;
+            border-radius: 8px;
+            position: relative;
+        }
+
+        .code-line {
+            display: block;
+            margin-bottom: 5px;
+            padding-left: 20px;
+            position: relative;
+        }
+
+        /* 브레이크 포인트 빨간 점 */
+        .breakpoint-dot {
+            width: 10px;
+            height: 10px;
+            background-color: #f44336;
+            border-radius: 50%;
+            position: absolute;
+            left: 0;
+            top: 5px;
+            display: none; /* 활성화 시 표시 */
+        }
+        
+        .active-line {
+            background-color: #3a3d41; /* 실행 중인 라인 하이라이트 */
+        }
+
+        .highlight-stop {
+            background-color: #5a1d1d; /* 멈췄을 때 강조 */
+            color: #fff;
+        }
+
+        /* 버튼 */
+        .btn-run {
+            margin-top: 20px;
+            padding: 10px 20px;
+            background-color: #0e639c;
+            color: white;
+            border: none;
+            border-radius: 4px;
+            cursor: pointer;
+            font-size: 16px;
+            font-family: inherit;
+        }
+        .btn-run:hover { background-color: #1177bb; }
+        
+        /* 문법 하이라이팅 */
+        .kwd { color: #569cd6; } /* 키워드 */
+        .func { color: #dcdcaa; } /* 함수 */
+        .var { color: #9cdcfe; } /* 변수 */
+        .num { color: #b5cea8; } /* 숫자 */
+        .str { color: #ce9178; } /* 문자열 */
+        .cmt { color: #6a9955; } /* 주석 */
+
+        /* 상태 오버레이 */
+        .status-overlay {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            background: rgba(0,0,0,0.8);
+            color: #f44336;
+            padding: 20px 40px;
+            border: 2px solid #f44336;
+            font-size: 24px;
+            font-weight: bold;
+            display: none;
+            z-index: 100;
+            text-align: center;
+        }
+        .status-sub {
+            font-size: 14px;
+            color: #fff;
+            margin-top: 10px;
+            font-weight: normal;
+        }
+
+    </style>
+</head>
+<body>
+
+    <div class="stage-container">
+        <div class="breakpoint-line"></div>
+        <div class="breakpoint-label">▼ Breakpoint (x: 500)</div>
+        <div class="egg" id="egg"></div>
+        <div class="ground"></div>
+        <div class="status-overlay" id="statusMsg">
+            PAUSED AT BREAKPOINT<br>
+            <div class="status-sub">Egg State: FROZEN (90°)</div>
+        </div>
+    </div>
+
+    <div class="ide-panel">
+        <div class="code-line"><span class="kwd">while</span> (<span class="var">egg</span>.<span class="func">isRolling</span>()) {</div>
+        <div class="code-line">&nbsp;&nbsp;<span class="var">egg</span>.<span class="var">x</span> += <span class="var">velocity</span>;</div>
+        <div class="code-line">&nbsp;&nbsp;<span class="var">egg</span>.<span class="var">rotate</span> += <span class="var">angularVel</span>;</div>
+        <div class="code-line" id="codeLineCheck">&nbsp;&nbsp;<span class="kwd">if</span> (<span class="var">egg</span>.<span class="var">x</span> >= <span class="num">500</span>) { <span class="cmt">// 수직 지점 도달</span></div>
+        <div class="code-line" id="codeLineBreak">
+            <div class="breakpoint-dot" style="display:block;"></div> &nbsp;&nbsp;&nbsp;&nbsp;<span class="func">__debugbreak</span>(); <span class="cmt">// &lt;-- EXECUTION PAUSED HERE</span>
+        </div>
+        <div class="code-line">&nbsp;&nbsp;}</div>
+        <div class="code-line">}</div>
+    </div>
+
+    <button class="btn-run" onclick="runSimulation()">▶ Run Debugger (F5)</button>
+
+    <script>
+        const egg = document.getElementById('egg');
+        const statusMsg = document.getElementById('statusMsg');
+        const codeLineBreak = document.getElementById('codeLineBreak');
+        
+        let posX = 50;      // 달걀 시작 위치
+        let angle = 0;      // 회전 각도
+        let isRunning = false;
+        let animationFrame;
+
+        // 시뮬레이션 초기화 및 실행
+        function runSimulation() {
+            if (isRunning) return; // 이미 실행중이면 무시
+            
+            // 상태 초기화
+            posX = 50;
+            angle = 0;
+            isRunning = true;
+            statusMsg.style.display = 'none';
+            codeLineBreak.classList.remove('highlight-stop');
+            
+            // 애니메이션 루프 시작
+            loop();
+        }
+
+        // 렌더링 루프 (매 프레임 실행)
+        function loop() {
+            if (!isRunning) return;
+
+            // 1. 물리 연산 (이동 및 회전)
+            posX += 5;       // 앞으로 이동
+            angle += 15;     // 굴러가는 효과 (회전)
+
+            // 2. 화면에 그리기
+            egg.style.left = posX + 'px';
+            egg.style.transform = `rotate(${angle}deg)`;
+
+            // 3. 브레이크 포인트 체크 (X좌표 500에 도달했는가?)
+            if (posX >= 500) {
+                triggerBreakpoint();
+                return; // 루프 종료 (더 이상 requestAnimationFrame을 호출하지 않음 -> 멈춤)
+            }
+
+            // 다음 프레임 요청
+            animationFrame = requestAnimationFrame(loop);
+        }
+
+        // 브레이크 포인트 발동 함수
+        function triggerBreakpoint() {
+            isRunning = false;
+
+            // [핵심] 달걀 강제 정렬 (수직으로 세우기)
+            // 굴러가던 각도를 무시하고 0도(혹은 90도 모양)로 강제 고정
+            // 여기서는 시각적으로 서 있는 모양을 위해 0도로 초기화
+            egg.style.transform = `rotate(0deg)`; 
+            
+            // 시각적 효과
+            statusMsg.style.display = 'block'; // PAUSED 메시지
+            codeLineBreak.classList.add('highlight-stop'); // 코드 하이라이트
+        }
+    </script>
+</body>
+</html>
